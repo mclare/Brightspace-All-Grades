@@ -11,9 +11,10 @@ from pathlib import Path
 BRIGHTSPACE DATA HUB: ALL GRADES RECOVERY SCRIPT
 ================================================
 Purpose:
-    Converts the "All Grades" Data Hub CSV (one row per grade item) into:
+    Converts the "All Grades" Data Hub CSV (one row per grade item) into 2 files per OrgID-Course Offering Code:
     1. A forensic 'details' log for each course.
-    2. A 'gradebook' CSV formatted for Brightspace Import (one row per student).
+    2. A 'gradebook' CSV formatted for Brightspace Import (one row per student) for each course, with that silly trailing #.
+
 
 Optimization strategy for what can be a long and memory-intensive process:
     - Phase 1: Rapidly scans the source to identify relevant Course Offering Codes.
@@ -23,7 +24,7 @@ Optimization strategy for what can be a long and memory-intensive process:
 """
 
 # --- Configuration ---
-SOURCE_CSV = "All Grades-05-11-2025T08-44-12.csv"
+SOURCE_CSV = "All Grades.csv"
 OUTPUT_DIR = "recovered_grades"
 REGEX_SCOPE = r""  # Filter Course Offering Code by term/dept (e.g., '2025-FW' in '2025-FW-D02-S02-VISA-3P93-LL' and '2025-FW-D02-S02-COMM-1F90-LEC'). Leave empty for all.
 NUM_THREADS = os.cpu_count()
@@ -77,14 +78,14 @@ def process_block(c_id, rows, gradebooks, filenames, fieldnames):
         else:
             # Initialize Brightspace standard identity columns
             gradebooks[c_id] = pd.DataFrame(columns=[
-                'OrgDefinedId', 'Username', 'Last Name', 'First Name', 'Email', 'End-of-Line Indicator'
+                'OrgDefinedId', 'Username', 'Last Name', 'First Name', 'Email'
             ])
 
     df = gradebooks[c_id]
     
     # Process all rows in this chunk into the pivoted DataFrame
     for row in rows:
-        org_id = f"#{row['Org Defined Id']}"
+        org_id = f"{row['Org Defined Id']}"
         # Construct the unique Brightspace header format
         col_name = f"{row['Grade Item Name']} <Numeric MaxPoints:{row['Points Denominator']}>"
         
@@ -92,11 +93,10 @@ def process_block(c_id, rows, gradebooks, filenames, fieldnames):
         if org_id not in df['OrgDefinedId'].values:
             new_student = {
                 'OrgDefinedId': org_id,
-                'Username': row['Username'],
+                'Username': f"#{row['Username']}",
                 'Last Name': row['Last Name'],
                 'First Name': row['First Name'],
-                'Email': f"{row['Username']}@brocku.ca",
-                'End-of-Line Indicator': '#'
+                'Email': f"{row['Username']}@brocku.ca"
             }
             df = pd.concat([df, pd.DataFrame([new_student]).astype(str)], ignore_index=True)
 
@@ -199,10 +199,41 @@ def main():
                 print(f"!! ERROR in execution: {e}")
 
     total_elapsed = time.time() - total_start
+    # --- PHASE 4: FINAL PASS - ADD END-OF-LINE INDICATOR ---
+    print(f"--- Phase 3: Adding End-of-Line Indicator to all gradebooks ---")
+    add_end_of_line_indicator()
+
     print(f"\n--- Recovery Successful ---")
     print(f"Total rows scanned: {total_rows_scanned}")
     print(f"Total Runtime: {total_elapsed / 60:.2f} minutes")
     print(f"Output folder: {os.path.abspath(OUTPUT_DIR)}")
+
+def add_end_of_line_indicator():
+    """
+    Final pass: Adds End-of-Line Indicator column to all gradebook CSVs.
+    This ensures the column is at the very end of the CSV file.
+    """
+    output_path = Path(OUTPUT_DIR)
+    gradebook_files = list(output_path.glob("*-gradebook.csv"))
+    
+    for gb_file in gradebook_files:
+        try:
+            df = pd.read_csv(gb_file, dtype=str).fillna('')
+            
+            # Check if End-of-Line Indicator column already exists
+            if 'End-of-Line Indicator' not in df.columns:
+                df['End-of-Line Indicator'] = '#'
+                df.to_csv(gb_file, index=False, na_rep='')
+            else:
+                # Ensure it's the last column
+                cols = [col for col in df.columns if col != 'End-of-Line Indicator']
+                cols.append('End-of-Line Indicator')
+                df = df[cols]
+                df.to_csv(gb_file, index=False, na_rep='')
+        except Exception as e:
+            print(f"  Error processing {gb_file.name}: {e}")
+    
+    print(f"  Processed {len(gradebook_files)} gradebook files")
 
 if __name__ == "__main__":
     main()
