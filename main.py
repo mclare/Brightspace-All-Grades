@@ -7,9 +7,14 @@ import time
 import datetime
 from datetime import date
 
+# --- Configuration ---
+# Brightspace Data Hub API endpoint for data export operations
 API_URL = "/d2l/api/lp/1.51/dataExport/"
+# Number of years to look back for All Grades reports
+years_back = 4
 
 def get_config():
+    """Load Brightspace API configuration from environment variables."""
     return {
         "bspace_url": os.environ["bspace_url"],
         "client_id": os.environ["client_id"],
@@ -20,6 +25,7 @@ def get_config():
     }
 
 def set_refresh_token(refresh_token):
+    """Update the refresh token in memory and persist it to the .env file for future runs."""
     dotenv_file = dotenv.find_dotenv()
     os.environ["refresh_token"] = refresh_token
     dotenv.set_key(dotenv_file, "refresh_token", os.environ["refresh_token"])
@@ -28,10 +34,12 @@ def set_refresh_token(refresh_token):
 
 # Keep latest three reports and delete the rest
 def delete_x_days_old_reports(path):
+    """Scan the downloads directory and delete all but the 3 most recent All Grades reports."""
     files = []
     for filename in os.listdir(path):
         if "All%20Grades-" in filename and filename.endswith(".zip"):
             try:
+                # Extract date from filename format: All%20Grades-MM-DD-YYYYT...
                 timestamp_str = filename.replace(".zip", "").split("T")[0].split("-")[-3:]
                 date_str = "-".join(timestamp_str)
                 file_date = datetime.datetime.strptime(date_str, "%m-%d-%Y").date()
@@ -77,10 +85,10 @@ def main():
     logger.info('Tokens are set.')
 
     # All grades reports parameters
-    # Organizatiobal level, starting 4 year back and until today
+    # Organizatiobal level, starting years_back years back and until today
     current_date = date.today()
     current_date_str = current_date.strftime("%Y-%m-%d")
-    start_date_str = (current_date.replace(year=current_date.year - 4)).strftime("%Y-%m-%d")
+    start_date_str = (current_date.replace(year=current_date.year - years_back)).strftime("%Y-%m-%d")
     all_grades_params = {
         "DataSetId": config['dataset_id'],
         "Filters": [
@@ -113,6 +121,7 @@ def main():
 
     # Checking request job's status every 60 seconds
     # Will timeout and exit the script if 2 hours pass
+    # A Brightspace All Grades export can take around an hour
     start_time = time.time()
     timeout = 2 * 60 * 60
     delay = 60
@@ -139,14 +148,16 @@ def main():
         time.sleep(delay)
 
 
-    # Dwonloading the report
+    # Downloading the report using streaming to handle large files
     download_url = f"{config['bspace_url']}{API_URL}download/{export_job_id}"
     download_response = d2l_functions.get_with_auth(download_url, access_token, stream=True)
     if download_response and download_response.status_code == 200:
         content_disposition = download_response.headers.get('Content-Disposition')
         if content_disposition and 'filename=' in content_disposition:
+            # Extract filename from Content-Disposition header
             filename = content_disposition.split('filename=')[-1].strip(' "')
             zip_path = os.path.join(base, filename)
+            # Download in chunks to handle large files efficiently
             with open(zip_path, 'wb') as f:
                 for chunk in download_response.iter_content(chunk_size=8192):
                     if chunk:
@@ -160,7 +171,7 @@ def main():
         sys.exit(1)
 
 
-    # Delete old 3 day old reports
+    # Clean up old reports (keep only the 3 most recent)
     delete_x_days_old_reports(base)
 
 # Main 
