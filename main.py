@@ -1,11 +1,15 @@
-from logger_config import logger
-import dotenv
+"""Main script for daily Brightspace All Grades report download."""
+
 import os
-import d2l_functions
 import sys
 import time
 import datetime
 from datetime import date
+
+import dotenv
+
+from logger_config import logger
+import d2l_functions
 
 # --- Configuration ---
 # Brightspace Data Hub API endpoint for data export operations
@@ -45,7 +49,7 @@ def delete_x_days_old_reports(path):
                 file_date = datetime.datetime.strptime(date_str, "%m-%d-%Y").date()
                 files.append((file_date, filename))
             except Exception as e:
-                logger.error(f"Skipping file {filename}: {e}")
+                logger.error("Skipping file %s: %s", filename, e)
 
     # Sort by date descending (newest first)
     files.sort(reverse=True)
@@ -60,8 +64,8 @@ def delete_x_days_old_reports(path):
             logger.error(f"Failed to delete {file_path}: {e}")
 
 
-# Main function
 def main():
+    """Main function to download All Grades report from Brightspace."""
     logger.info("Started...")
 
     # Loading the dotfile
@@ -85,10 +89,13 @@ def main():
     logger.info('Tokens are set.')
 
     # All grades reports parameters
-    # Organizatiobal level, starting years_back years back and until today
+    # Organizational level, starting YEARS_BACK years back and until today
     current_date = date.today()
     current_date_str = current_date.strftime("%Y-%m-%d")
-    start_date_str = (current_date.replace(year=current_date.year - years_back)).strftime("%Y-%m-%d")
+    start_date_str = (
+        current_date.replace(year=current_date.year - YEARS_BACK)
+        .strftime("%Y-%m-%d")
+    )
     all_grades_params = {
         "DataSetId": config['dataset_id'],
         "Filters": [
@@ -97,19 +104,21 @@ def main():
                 "Value":6606
             },
             {
-                "Name":"startDate", 
+                "Name":"startDate",
                 "Value": start_date_str
             },
             {
-                "Name":"endDate", 
+                "Name":"endDate",
                 "Value":current_date_str
             }
         ]
     }
 
     # Creating a request job for All Grades report with above parameters
-    # If error occured, log it and exit
-    request_report_url = f"{config['bspace_url']}{API_URL}create"
+    # If error occurred, log it and exit
+    request_report_url = (
+        f"{config['bspace_url']}{API_URL}create"
+    )
     request_all_grades = d2l_functions.post_with_auth(request_report_url, access_token, data=all_grades_params)
 
     if not request_all_grades:
@@ -136,10 +145,10 @@ def main():
             if status == 2:
                 logger.info("Export job completed successfully.")
                 break
-            elif status == 3:
+            if status == 3:
                 logger.error("Export job failed.")
                 sys.exit(1)
-            elif status == 4:
+            if status == 4:
                 logger.error("Export file was deleted before download.")
                 sys.exit(1)
         if time.time() - start_time > timeout:
@@ -162,7 +171,7 @@ def main():
                 for chunk in download_response.iter_content(chunk_size=8192):
                     if chunk:
                         f.write(chunk)
-            logger.info(f"Export file downloaded successfully: {zip_path}")
+            logger.info("Export file downloaded successfully: %s", zip_path)
         else:
             logger.error("Failed to extract filename from response headers.")
             sys.exit(1)
@@ -174,6 +183,6 @@ def main():
     # Clean up old reports (keep only the 3 most recent)
     delete_x_days_old_reports(base)
 
-# Main 
+# Main entry point
 if __name__ == "__main__":
     main()
