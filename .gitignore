@@ -2,3 +2,6 @@
 .venv
 downloads
 logs
+All Grades*.csv
+recovered_grades
+student_html_snapshots
