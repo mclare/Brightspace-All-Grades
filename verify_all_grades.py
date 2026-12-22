@@ -32,7 +32,7 @@ def send_report(recipient, subject, body):
 def verify(root, recipient):
     failures, warnings, details = [], [], []
     def check(ok, text):
-        details.append(f'[{'PASS' if ok else 'FAIL'}] {text}')
+        details.append(f"[{'PASS' if ok else 'FAIL'}] {text}")
         if not ok:
             failures.append(text)
 
