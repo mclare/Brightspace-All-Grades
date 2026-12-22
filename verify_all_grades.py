@@ -17,6 +17,8 @@ NAME = re.compile(r'^All%20Grades-(\d{2}-\d{2}-\d{4})T(\d{2})-(\d{2})-(\d{2})\.z
 MIB = 1024 ** 2
 GIB = 1024 ** 3
 
+csv.field_size_limit(10 * 1024 * 1024)
+
 
 def send_report(recipient, subject, body):
     sendmail = shutil.which('sendmail') or '/usr/sbin/sendmail'
@@ -73,7 +75,7 @@ def verify(root, recipient):
                 latest = max(candidates, key=lambda p: p.name)
                 selected.append(latest)
                 size = latest.stat().st_size
-                check(size > 10 * MIB, f'{latest.name}: {size / MIB:.2f} MiB (>10 MiB)')
+                check(size > 100 * MIB, f'{latest.name}: {size / MIB:.2f} MiB (>10 MiB)')
         if selected and selected[0].name.startswith(f'All%20Grades-{today:%m-%d-%Y}'):
             newest = selected[0]
         else:
